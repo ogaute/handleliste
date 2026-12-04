@@ -63,7 +63,8 @@ Forslagene vises som nedtrekksliste i «Legg til ny vare…» og i feltene per k
 
 Planlegg og Handle viser summen for varene på handlelisten. Hver vare har en egen pris (`price`, per stk).
 
-Prisen hentes fra Rema-produktene (siste pris, `lastPrice` i `rema_produkter.json`) når varen legges til og når
+Prisen hentes fra Rema-produktene (siste pris, `lastPrice` i `rema_produkter.json`; for løsvekt er det dagens kilopris ganger
+vekten du vanligvis kjøper, så «Lime Løsvekt» koster ca. 9 kr og ikke 90 kr) når varen legges til og når
 Rema-filen importeres på nytt. Varenavnene våre er korte («Melk»), Remas er lange («Tine Lettmelk 0.5% 1.75l»), så appen
 velger det Rema-produktet som passer best (`matchProducts` i `js/logic.js`):
 1. Produktnavnet begynner med varenavnet, med flertallsendelser («Banan» → «Bananer Løsvekt», «Rød Løk» → «Rødløk Løsvekt»,

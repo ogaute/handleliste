@@ -218,7 +218,7 @@ def hent(max_kjop):
     print(f"{len(transactions)} kjøp funnet, henter varelinjer ...")
 
     products = {}
-    stats = defaultdict(lambda: {"count": 0, "last": 0, "price": None})
+    stats = defaultdict(lambda: {"count": 0, "last": 0, "price": None, "kg": False, "weights": []})
     cache = load_json(CACHE_FILE) or {}
     for n, t in enumerate(transactions, 1):
         tid = str(t["id"])
@@ -241,6 +241,10 @@ def hent(max_kjop):
                              "group": row.get("productGroupDescription") or ""}
             s = stats[key]
             s["count"] += 1
+            if (row.get("unit") or "").lower() == "kg":   # løsvekt: unitPrice is per kg, volume is the weight bought
+                s["kg"] = True
+                if isinstance(row.get("volume"), (int, float)) and row["volume"] > 0:
+                    s["weights"].append(row["volume"])
             when = t.get("purchaseDate", 0)
             if when >= s["last"]:
                 s["last"] = when
@@ -252,9 +256,18 @@ def hent(max_kjop):
     out = []
     for key, p in products.items():
         s = stats[key]
+        extra = {}
+        price = s["price"]
+        if s["kg"] and price and s["weights"]:
+            # Sold by weight: the app wants the price of one purchase, not of a kilo.
+            # Use today's kilo price times the weight usually bought (median of all purchases).
+            w = sorted(s["weights"])
+            typical = w[len(w) // 2] if len(w) % 2 else (w[len(w) // 2 - 1] + w[len(w) // 2]) / 2
+            extra = {"kgPrice": price, "typicalKg": round(typical, 3)}
+            price = round(price * typical, 2)
         out.append({**p, "count": s["count"],
                     "lastBought": datetime.fromtimestamp(s["last"] / 1000, timezone.utc).strftime("%Y-%m-%d") if s["last"] else "",
-                    "lastPrice": s["price"]})
+                    "lastPrice": price, **extra})
     out.sort(key=lambda p: (-p["count"], p["name"]))
     with open(OUT_FILE, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=2)
