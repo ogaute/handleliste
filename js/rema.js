@@ -1,7 +1,7 @@
 // Products bought at Rema 1000 (from hent_rema.py), used as suggestions for new items.
 // Suggestions: products bought at Rema that are not already an item, most-bought first.
 import { $, normName } from "./util.js";
-import { setDoc, doc, serverTimestamp, productsCol } from "./firebase.js";
+import { setDoc, doc, serverTimestamp, productsCol, db } from "./firebase.js";
 import { items, products, productDocIds, PRODUCTS_DOC, batchOver } from "./store.js";
 import { toast } from "./ui.js";
 
@@ -27,16 +27,26 @@ export async function importRema(file) {
     if (!k) return;
     const e = byName.get(k) || byName.set(k, { n: p.name.trim().slice(0, 200), c: 0 }).get(k);
     e.c += Number(p.count) || 1;
+    const price = Number(p.lastPrice);
+    if (price > 0 && !e.p) e.p = Math.round(price * 100) / 100;   // last price paid (kr per unit)
   });
   const list = [...byName.values()].sort((a, b) => b.c - a.c).slice(0, 5000);
   if (!list.length) throw new Error("Ingen produkter i filen");
-  if (products.length && !confirm(`Erstatt ${products.length} eksisterende Rema-produkter med ${list.length} nye? Handlelisten påvirkes ikke.`)) return;
+  // Items get the new price unless someone typed a price for them in Rediger.
+  const priceUpd = items.flatMap((i) => {
+    if (i.mealId || (i.price > 0 && !i.priceFromRema)) return [];
+    const p = byName.get(normName(i.text || ""))?.p;
+    return p && p !== i.price ? [[i, p]] : [];
+  });
+  if (products.length && !confirm(`Erstatt ${products.length} eksisterende Rema-produkter med ${list.length} nye?`
+    + (priceUpd.length ? ` ${priceUpd.length} varer får oppdatert pris.` : " Handlelisten påvirkes ikke."))) return;
   const old = productDocIds.filter((id) => id !== PRODUCTS_DOC);
   // Firestore sends writes in the order they were made: the new list first, then the leftovers are deleted.
   const done = Promise.all([
     setDoc(doc(productsCol, PRODUCTS_DOC), { list, updatedAt: serverTimestamp() }),
     batchOver(old, (b, id) => b.delete(doc(productsCol, id))),
+    batchOver(priceUpd, (b, [i, p]) => b.update(doc(db, "items", i.id), { price: p, priceFromRema: true })),
   ]);
-  toast(`Importerte ${list.length} Rema-produkter`);
+  toast(`Importerte ${list.length} Rema-produkter` + (priceUpd.length ? `, pris på ${priceUpd.length} varer` : ""));
   await done;
 }

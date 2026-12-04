@@ -5,6 +5,8 @@ export function seed(S) {
     i1: { text: "Melk", category: "Meieri", needed: false, checked: false, order: 0 },
     i2: { text: "Smør", category: "Meieri", needed: false, checked: false, order: 1 },
     i3: { text: "Kjøttdeig", category: "Kjøtt & fisk", needed: false, checked: false, order: 0 },
+    i4: { text: "ostepop 100g", category: "Meieri", needed: false, checked: false, order: 2 },
+    i5: { text: "Pizza", category: "Meieri", needed: false, checked: false, order: 3, price: 99 },
   });
   S.recipes.r1 = { name: "Suppe", recipe: "", ingredients: [{ text: "Melk", category: "Meieri" }] };
   S.meals["dag-0"] = { day: 0, name: "Suppe", planned: false, recipeId: "r1", ingredients: [{ text: "Melk", category: "Meieri" }, { text: "Smør", category: "Meieri" }] };
@@ -74,10 +76,15 @@ export async function run({ S, $, ok, wait, vals, pick }) {
   ok("restore toast shown", (q(".toast")?.textContent || "").includes("Gjenopprettet 450"));
 
   // Rema import: one document, same name merged, old per-product documents removed
-  await pick("remaFile", "rema.json", [{ name: "OSTEPOP 100G", ean: "7000000000011", count: 4 }, { name: "Ostepop 100g", ean: "7000000000028", count: 2 }, { name: "PIZZA", count: 1 }]);
-  ok("rema import writes one document", S.products._all?.list.length === 2 && S.products._all.list[0].n === "OSTEPOP 100G" && S.products._all.list[0].c === 6);
+  await pick("remaFile", "rema.json", [{ name: "OSTEPOP 100G", ean: "7000000000011", count: 4, lastPrice: 29.9 }, { name: "Ostepop 100g", ean: "7000000000028", count: 2, lastPrice: 31 }, { name: "PIZZA", count: 1, lastPrice: 89 }, { name: "TACOSKJELL", count: 1, lastPrice: 32.9 }]);
+  ok("rema import writes one document", S.products._all?.list.length === 3 && S.products._all.list[0].n === "OSTEPOP 100G" && S.products._all.list[0].c === 6);
+  ok("rema import keeps the last price", S.products._all.list[0].p === 29.9 && S.products._all.list[1].p === 89);
+  ok("rema import copies the price to items, but not over a typed price", S.items.i4.price === 29.9 && S.items.i4.priceFromRema === true && S.items.i5.price === 99);
   ok("rema import removes old per-product documents", !S.products.old1 && Object.keys(S.products).length === 1);
   $("tabPlan").click(); await wait();
-  $("search").value = "pizz"; $("search").dispatchEvent(new Event("input")); await wait();
-  ok("imported products are suggested", qa(".addnew .sugg > button").some((b) => b.textContent.includes("PIZZA")));
+  $("search").value = "taco"; $("search").dispatchEvent(new Event("input")); await wait();
+  const tb = qa(".addnew .sugg > button").find((b) => b.textContent.includes("TACOSKJELL"));
+  ok("suggestion shows the Rema price", !!tb && tb.textContent.includes("32,9 kr"));
+  tb?.click(); await wait();
+  ok("item added from a suggestion gets the price", vals("items").some((i) => i.text === "TACOSKJELL" && i.price === 32.9 && i.priceFromRema === true));
 }

@@ -43,6 +43,26 @@ export function freeCatId(name, used) {
   used.add(id);
   return id;
 }
+// Prices. Items carry their own price (copied from Rema, or typed in Rediger); dinner rows and items without one
+// fall back to the last price paid at Rema for the same name.
+export function priceIndex(products) {
+  const m = new Map();
+  products.forEach((p) => { const k = normName(p.name || ""); if (k && p.price > 0 && !m.has(k)) m.set(k, p.price); });
+  return m;
+}
+export const priceOf = (it, idx) => (it.price > 0 ? it.price : idx.get(normName(it.text || "")) ?? null);
+// Only a plain count multiplies the price ("2", "3 stk", "2x"); "400 g" or "2 dl" counts as one.
+export function qtyCount(q) {
+  const m = String(q ?? "").trim().match(/^(\d+)\s*(stk|pk|x)?\.?$/i);
+  return m && +m[1] > 0 ? +m[1] : 1;
+}
+// {sum, missing}: total for the given items and how many of them have no known price.
+export function listTotal(list, idx) {
+  let sum = 0, missing = 0;
+  list.forEach((it) => { const p = priceOf(it, idx); if (p == null) missing++; else sum += p * qtyCount(it.qty); });
+  return { sum: Math.round(sum * 100) / 100, missing };
+}
+export const kr = (n) => n.toLocaleString("nb-NO", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + " kr";
 export const BACKUP_COLS = ["items", "categories", "meals", "recipes"];
 export const BK = {
   str: (n) => (v) => typeof v === "string" && v.length <= n,
@@ -54,7 +74,7 @@ export const bkOpt = (f) => (v) => v == null || f(v);
 export const bkIng = (v) => typeof v === "string" ? v.length <= 300
   : v && typeof v === "object" && BK.str(300)(v.text) && (v.category == null || BK.str(100)(v.category)) && (v.qty == null || BK.str(100)(v.qty));
 export const BK_SCHEMA = {
-  items: { req: ["text"], f: { text: BK.str(300), category: bkOpt(BK.str(100)), needed: BK.bool, checked: BK.bool, order: BK.num, qty: BK.str(100),
+  items: { req: ["text"], f: { text: BK.str(300), category: bkOpt(BK.str(100)), needed: BK.bool, checked: BK.bool, order: BK.num, qty: BK.str(100), price: bkOpt(BK.num), priceFromRema: BK.bool,
     mealId: BK.str(100), mealName: BK.str(300), mealCategory: bkOpt(BK.str(100)), day: BK.num, addedBy: BK.str(100), createdAt: bkOpt(BK.ts) } },
   categories: { req: ["name"], f: { name: BK.str(100), order: BK.num } },
   meals: { req: ["name", "day"], f: { name: BK.str(300), day: (v) => Number.isInteger(v) && v >= 0 && v <= 6, planned: BK.bool, recipeId: bkOpt(BK.str(100)),

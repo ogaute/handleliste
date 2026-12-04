@@ -76,8 +76,19 @@ export async function run({ S, $, ok, wait, type, enter, vals, updateDoc }) {
   ok("duplicate panel opens", !!q(".dups"));
   $("btnDups").click(); await wait();
 
+  // price: set in Rediger, shown as a total in Handle
+  $("tabShop").click(); await wait();
+  ok("Handle says when no item has a price", (q(".progress .nopr")?.textContent || "").includes("ingen priser"));
+  $("tabEdit").click(); await wait();
+  const melkRow = () => qa("li.edit").find((l) => l.querySelector("input.t").value === "Melk");
+  const pr = melkRow().querySelector("input.pr"); pr.value = "24,50"; pr.dispatchEvent(new Event("change")); await wait();
+  ok("price saved from Rediger", S.items.i1.price === 24.5);
+  const pr2 = melkRow().querySelector("input.pr");   // the list was redrawn
+  pr2.value = "abc"; pr2.dispatchEvent(new Event("change")); await wait();
+  ok("invalid price ignored", S.items.i1.price === 24.5 && pr2.value === "24,5");
+
   // bulk move offline: selection clears, recipe ingredient follows the item
-  const row = qa("li.edit").find((l) => l.querySelector("input.t").value === "Melk");
+  const row = melkRow();
   const cb = row.querySelector("input.sel"); cb.checked = true; cb.dispatchEvent(new Event("change")); await wait();
   ok("bulk bar shown", !$("bulkBar").classList.contains("hidden"));
   $("bulkCat").value = "Frukt"; $("bulkMove").click(); await wait();
@@ -96,6 +107,7 @@ export async function run({ S, $, ok, wait, type, enter, vals, updateDoc }) {
 
   // menu actions
   $("tabShop").click(); await wait();
+  ok("Handle shows the total", (q(".progress .total")?.textContent || "").includes("24,5 kr"));
   $("finishShop").click(); await wait();
   ok("Ferdig handlet: ticked items leave the list, dinner rows are deleted", S.items.i2.needed === false && !S.items.m1 && S.items.i3.needed === true);
 }

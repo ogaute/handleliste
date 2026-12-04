@@ -137,5 +137,5 @@ onStoreChange((what) => {
   }
   if (what === "status") return;
   if (what === "items" || what === "products") updateSuggestions();
-  if (what !== "products") safeRender();
+  safeRender();   // products too: they carry the prices behind the total
 });

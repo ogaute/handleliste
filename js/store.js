@@ -1,11 +1,12 @@
 // Data layer: the live copies of the Firestore collections, and every write that is not specific to one view.
 // Other modules read these arrays (live bindings) and are told about changes through onStoreChange().
-import { slug } from "./util.js";
+import { slug, normName } from "./util.js";
+import { priceIndex } from "./logic.js";
 import { collection, onSnapshot, setDoc, updateDoc, deleteDoc, doc, writeBatch, serverTimestamp, auth, db, itemsCol, catsCol,
   mealsCol, recipesCol, productsCol } from "./firebase.js";
 
 export let items = [];
-export let products = [];      // bought at Rema (import via hent_rema.py); used for suggestions: [{name, count}]
+export let products = [];      // bought at Rema (import via hent_rema.py); used for suggestions and prices: [{name, count, price}]
 export let productDocIds = []; // ids of the documents in the products collection (see rema.js)
 export let cats = [];          // [{id, name, order}]
 export let meals = [];         // [{id, day 0-6, name, ingredients[], planned}]
@@ -33,7 +34,7 @@ export function subscribe() {
     onSnapshot(productsCol, (snap) => {
       productDocIds = snap.docs.map((d) => d.id);
       products = snap.docs.flatMap((d) => d.id === PRODUCTS_DOC
-        ? (d.data().list || []).map((p) => ({ name: p.n, count: p.c }))
+        ? (d.data().list || []).map((p) => ({ name: p.n, count: p.c, price: p.p }))
         : [{ id: d.id, ...d.data() }]);   // older layout: one document per product
       emit("products");
     }, (err) => console.error("products:", err)),   // missing rules just means no suggestions
@@ -92,13 +93,18 @@ export function groupNames() {
 // NB: Firestore write promises only settle once the server has answered, i.e. never while offline.
 // So never `await` a write before doing UI work or the next write. Fire it and let the snapshot
 // listeners redraw. Failures still surface through the unhandledrejection handler above.
+// Price an item copies from the Rema products: {price, priceFromRema} or nothing.
+export function remaPrice(text) {
+  const p = priceIndex(products).get(normName(text || ""));
+  return p ? { price: p, priceFromRema: true } : {};
+}
 export function addItem(text, category, needed = true) {
   text = text.trim();
   if (!text) return;
   const inCat = items.filter((i) => i.category === category);
   const order = inCat.length ? Math.max(...inCat.map((i) => i.order ?? 0)) + 1 : 0;
   return setDoc(doc(itemsCol), {
-    text, category, needed, checked: false, order,
+    text, category, needed, checked: false, order, ...remaPrice(text),
     addedBy: (auth.currentUser?.email || "").split("@")[0],
     createdAt: serverTimestamp()
   });

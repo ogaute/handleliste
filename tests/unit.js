@@ -1,6 +1,6 @@
 // Unit tests for the pure helpers. No DOM and no Firebase involved.
 import { normName, slug, esc, cmpItems, itemKey } from "../js/util.js";
-import { matchItem, lev1, findDupGroups, freeCatId, validateBackup } from "../js/logic.js";
+import { matchItem, lev1, findDupGroups, freeCatId, validateBackup, priceIndex, qtyCount, listTotal } from "../js/logic.js";
 
 export function unit(ok) {
   ok("unit normName strips case, spaces and punctuation", normName(" Kjøtt-Deig 400g! ") === "kjøttdeig400g");
@@ -36,5 +36,12 @@ export function unit(ok) {
   ok("unit validateBackup accepts unsynced timestamp and unknown group", validateBackup(bk([{ id: "a2", data: { text: "x", category: "Finnes ikke", createdAt: null } }])).length === 0);
   ok("unit validateBackup rejects unknown field", validateBackup(bk([{ id: "a3", data: { text: "x", evil: 1 } }])).length === 1);
   ok("unit validateBackup rejects bad id and missing text", validateBackup(bk([{ id: "a/b", data: { text: "x" } }, { id: "ok", data: {} }])).length === 2);
+  ok("unit validateBackup accepts price", validateBackup(bk([{ id: "a4", data: { text: "x", price: 12.5 } }, { id: "a5", data: { text: "y", price: null } }])).length === 0);
+
+  ok("unit qtyCount: plain counts multiply, amounts count once", qtyCount("3") === 3 && qtyCount("2 stk") === 2 && qtyCount("2x") === 2
+    && qtyCount("400 g") === 1 && qtyCount("2 dl") === 1 && qtyCount("") === 1 && qtyCount(undefined) === 1 && qtyCount("0") === 1);
+  const idx = priceIndex([{ name: "Melk 1L", price: 25.9 }, { name: "Brød", price: 0 }, { name: "Smør" }]);
+  const tot = listTotal([{ text: "melk 1l", qty: "2" }, { text: "Ost", price: 99 }, { text: "Melk 1L", price: 30 }, { text: "Brød" }], idx);
+  ok("unit listTotal: own price wins, Rema price by name, missing counted", tot.sum === 25.9 * 2 + 99 + 30 && tot.missing === 1);
   ok("unit validateBackup rejects unknown collection", validateBackup({ collections: { users: [] } }).length === 1);
 }

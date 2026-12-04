@@ -59,6 +59,17 @@ Bruker Remas **private** API via `hent_rema.py` (uoffisielt, kan slutte å virke
 
 Forslagene vises som nedtrekksliste i «Legg til ny vare…» og i feltene per kategori. Varer som allerede finnes i listen foreslås ikke.
 
+## Priser og sum
+
+Planlegg og Handle viser summen for varene på handlelisten. Hver vare har en egen pris (`price`, per stk):
+- Varer med samme navn som et Rema-produkt får siste pris fra Rema (`lastPrice` i `rema_produkter.json`), både når de
+  legges til og når Rema-filen importeres på nytt (da oppdateres prisen).
+- En pris skrevet inn i **Rediger** (feltet ved siden av navnet) overskrives aldri av en import. Tømmer du feltet, brukes Rema-prisen igjen.
+- Middagsrader og varer uten egen pris bruker Rema-prisen for samme navn.
+
+Antall ganges med bare når det er et rent tall («2», «3 stk», «2x»); «400 g» eller «2 dl» teller som én. Varer uten pris
+telles ikke med, og summen vises da som «ca.» med antall varer uten pris.
+
 ## Kodestruktur
 
 Ingen byggesteg: `index.html` laster `js/app.js` som vanlige ES-moduler. En modul importerer bare fra dem som står over den her.

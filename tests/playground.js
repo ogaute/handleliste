@@ -18,6 +18,7 @@ seed.forEach((c, order) => {
       text: it.text, category: c.name, order: i, addedBy: "lekeplass", createdAt: new Timestamp(1700000000 + n, 0),
       needed: i < 2 && order < 4,          // a small shopping list to start with
       checked: i === 0 && order === 0, qty: i === 1 && order === 0 ? "2" : "",
+      ...(i < 2 && order < 3 ? { price: [24.9, 39.5, 12, 54.9, 29.9, 18.5][order * 2 + i] } : {}),   // some prices for the total
     };
   });
 });
@@ -34,7 +35,7 @@ S.recipes.demo2 = { name: "Rask hverdagsrett", recipe: "", ingredients: ing([0, 
 S.meals["dag-1"] = { day: 1, name: "Eksempelmiddag", planned: false, recipeId: "demo1", ingredients: S.recipes.demo1.ingredients };
 
 // Suggestions as they look after a Rema import.
-S.products._all = { list: [["TACOSKJELL 12STK", 9], ["TACOSAUS MILD", 7], ["PIZZABUNN 2PK", 5], ["KOKOSMELK 400ML", 4], ["PEANØTTSMØR", 2]].map(([n2, c]) => ({ n: n2, c })) };
+S.products._all = { list: [["TACOSKJELL 12STK", 9, 32.9], ["TACOSAUS MILD", 7, 24.5], ["PIZZABUNN 2PK", 5, 39.9], ["KOKOSMELK 400ML", 4, 21.9], ["PEANØTTSMØR", 2, 54]].map(([n2, c, p]) => ({ n: n2, c, p })) };
 
 await mountApp();
 const banner = document.createElement("div");

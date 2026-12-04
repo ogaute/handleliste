@@ -1,7 +1,8 @@
 // The item list in its three forms (Planlegg, Handle, Rediger) plus the page chrome that depends on the tab.
 import { $, normName, esc, DAYS, cmpItems } from "./util.js";
 import { setDoc, doc, db } from "./firebase.js";
-import { items, products, meals, recipes, itemsSynced, groupNames, addItem, upd, toggleNeeded, toggleChecked, remove, batchOver } from "./store.js";
+import { priceIndex, priceOf, listTotal, kr } from "./logic.js";
+import { items, products, meals, recipes, itemsSynced, groupNames, addItem, remaPrice, upd, toggleNeeded, toggleChecked, remove, batchOver } from "./store.js";
 import { openState, mode, render, toast } from "./ui.js";
 import { dragSort } from "./drag.js";
 import { editState, selected, editCmp, dupPanel, updateBulk, saveGroupOrder, moveGroup, addGroup, renameGroup, deleteGroup,
@@ -59,11 +60,18 @@ export function renderApp() {
   root.innerHTML = "";
   if (edit && editState.showDups) root.appendChild(dupPanel());
   if (mode === "plan" && q) { const p = addNewPanel(names); if (p) root.appendChild(p); }
+  const prices = priceIndex(products);
   if (shop && neededCount) {
     const done = items.filter((i) => i.needed && i.checked).length;
     const p = document.createElement("div");
     p.className = "progress";
-    p.innerHTML = `${done} av ${neededCount} i kurven<div class="bar"><i style="width:${Math.round(100 * done / neededCount)}%"></i></div>`;
+    p.innerHTML = `${done} av ${neededCount} i kurven${totalHtml(items.filter((i) => i.needed), prices)}<div class="bar"><i style="width:${Math.round(100 * done / neededCount)}%"></i></div>`;
+    root.appendChild(p);
+  }
+  if (mode === "plan" && !q && neededCount) {
+    const p = document.createElement("div");
+    p.className = "progress";
+    p.innerHTML = `${neededCount} på handlelisten${totalHtml(items.filter((i) => i.needed), prices)}`;
     root.appendChild(p);
   }
   names.forEach((cat, gi) => {
@@ -128,6 +136,7 @@ export function renderApp() {
         li.className = "edit";
         li.dataset.id = it.id;
         li.innerHTML = `<button class="grip" type="button" aria-label="Dra for å flytte">⠿</button><input class="sel" type="checkbox" ${selected.has(it.id) ? "checked" : ""} aria-label="Velg"><input class="t" type="text" value="${esc(it.text)}" aria-label="Varenavn">
+          <input class="pr" type="text" inputmode="decimal" value="${it.price > 0 ? esc(String(it.price).replace(".", ",")) : ""}" placeholder="${(() => { const p = priceOf({ text: it.text }, prices); return p ? esc(String(p).replace(".", ",")) : "kr"; })()}" aria-label="Pris i kr (valgfritt)" title="Pris per stk. Tomt = siste pris fra Rema" autocomplete="off">
           <select aria-label="Flytt til gruppe">${names.map((n) => `<option ${n === cat ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
           <button class="ico" type="button" aria-label="Opp">▲</button>
           <button class="ico" type="button" aria-label="Ned">▼</button>
@@ -147,7 +156,15 @@ export function renderApp() {
         down.disabled = reorderOff || idx === list.length - 1;
         const inp = li.querySelector("input.t");
         li.querySelector("input.sel").addEventListener("change", (e) => { e.target.checked ? selected.add(it.id) : selected.delete(it.id); updateBulk(); });
-        inp.addEventListener("change", () => { const t = inp.value.trim(); if (t && t !== it.text) upd(it, { text: t }); else inp.value = it.text; });
+        // a price that came from Rema follows the new name (or goes away); a price typed in by hand stays
+        inp.addEventListener("change", () => { const t = inp.value.trim(); if (t && t !== it.text) upd(it, { text: t, ...(it.priceFromRema ? { price: null, priceFromRema: false, ...remaPrice(t) } : {}) }); else inp.value = it.text; });
+        const pr = li.querySelector("input.pr");
+        pr.addEventListener("change", () => {
+          const v = pr.value.trim().replace(/\s|kr/gi, "").replace(",", ".");
+          const n = v === "" ? null : Number(v);
+          if (n === null || (Number.isFinite(n) && n >= 0)) upd(it, { price: n ? Math.round(n * 100) / 100 : null, priceFromRema: false });
+          else pr.value = it.price > 0 ? String(it.price).replace(".", ",") : "";
+        });
         li.querySelector("select").addEventListener("change", (e) => moveItemToGroup(it, e.target.value));
         up.addEventListener("click", () => moveItem(list, idx, -1));
         down.addEventListener("click", () => moveItem(list, idx, 1));
@@ -202,6 +219,13 @@ export function renderApp() {
   }
 }
 
+// " · ca. 512 kr (3 uten pris)" for the summary lines.
+function totalHtml(list, prices) {
+  const { sum, missing } = listTotal(list, prices);
+  if (missing === list.length) return ` · <span class="nopr">ingen priser (sett i Rediger)</span>`;
+  return ` · <b class="total">${missing ? "ca. " : ""}${kr(sum)}</b>${missing ? ` <span class="nopr">(${missing} uten pris)</span>` : ""}`;
+}
+
 // ---------- combined search / add (Planlegg) ----------
 const findItem = (text) => { const n = normName(text); return n ? items.find((i) => !i.mealId && i.category && normName(i.text) === n) : null; };
 const newItemCat = (names) => { const last = localStorage.getItem("lastNewCat"); return names.includes(last) ? last : names[0]; };
@@ -248,7 +272,7 @@ function addNewPanel(names) {
   prods.forEach((p) => {
     const b = document.createElement("button");
     b.type = "button";
-    b.innerHTML = `＋ ${esc(p.name)} <span class="cat">kjøpt ${Number(p.count) || 1}×</span>`;
+    b.innerHTML = `＋ ${esc(p.name)} <span class="cat">kjøpt ${Number(p.count) || 1}×${p.price > 0 ? ` · ${esc(kr(p.price))}` : ""}</span>`;
     b.addEventListener("click", () => addNew(p.name));
     sugg.appendChild(b);
   });
