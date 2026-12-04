@@ -1,7 +1,7 @@
 // Data layer: the live copies of the Firestore collections, and every write that is not specific to one view.
 // Other modules read these arrays (live bindings) and are told about changes through onStoreChange().
-import { slug, normName } from "./util.js";
-import { priceIndex } from "./logic.js";
+import { slug } from "./util.js";
+import { remaProduct } from "./logic.js";
 import { collection, onSnapshot, setDoc, updateDoc, deleteDoc, doc, writeBatch, serverTimestamp, auth, db, itemsCol, catsCol,
   mealsCol, recipesCol, productsCol } from "./firebase.js";
 
@@ -93,10 +93,10 @@ export function groupNames() {
 // NB: Firestore write promises only settle once the server has answered, i.e. never while offline.
 // So never `await` a write before doing UI work or the next write. Fire it and let the snapshot
 // listeners redraw. Failures still surface through the unhandledrejection handler above.
-// Price an item copies from the Rema products: {price, priceFromRema} or nothing.
-export function remaPrice(text) {
-  const p = priceIndex(products).get(normName(text || ""));
-  return p ? { price: p, priceFromRema: true } : {};
+// Price an item copies from its Rema product (see remaProduct in logic.js): {price, priceFromRema} or nothing.
+export function remaPrice(text, remaName) {
+  const p = remaProduct({ text, remaName }, products);
+  return p ? { price: p.price, priceFromRema: true } : {};
 }
 export function addItem(text, category, needed = true) {
   text = text.trim();

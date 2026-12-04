@@ -80,6 +80,7 @@
   li.edit select{flex:1 1 0;min-width:0;padding:6px 8px;font-size:13px;color:var(--muted);background:transparent}
   li.edit .ico{flex:none;padding:10px 14px}
   li.edit input.pr{flex:0 0 5em;width:5em;padding:6px 8px;font-size:13px;text-align:right}
+  li.edit select.rp{flex:1 1 100%;max-width:100%}
   .progress .total{color:var(--text)}
   li.edit{padding:12px 14px}
   .grouptools{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line);align-items:center}
@@ -163,6 +164,7 @@
     body[data-mode=edit] li.edit input.t:hover{border-color:var(--line)}
     body[data-mode=edit] li.edit input.t:focus{background:var(--card);border-color:var(--accent);outline:none}
     body[data-mode=edit] li.edit input.pr{padding:2px 6px;border-radius:6px}
+    body[data-mode=edit] li.edit select.rp{flex:0 0 clamp(140px,22vw,240px)}
     body[data-mode=edit] li.edit select{flex:0 0 clamp(130px,25vw,220px);padding:2px 6px;font-size:13px;border-radius:6px}
     body[data-mode=edit] li.edit .ico{padding:2px 10px;border-radius:6px}
     body[data-mode=edit] form.add{padding:3px 10px}

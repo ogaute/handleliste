@@ -1,7 +1,7 @@
 // The item list in its three forms (Planlegg, Handle, Rediger) plus the page chrome that depends on the tab.
 import { $, normName, esc, DAYS, cmpItems } from "./util.js";
 import { setDoc, doc, db } from "./firebase.js";
-import { priceIndex, priceOf, listTotal, kr } from "./logic.js";
+import { matchProducts, productByName, remaProduct, listTotal, kr } from "./logic.js";
 import { items, products, meals, recipes, itemsSynced, groupNames, addItem, remaPrice, upd, toggleNeeded, toggleChecked, remove, batchOver } from "./store.js";
 import { openState, mode, render, toast } from "./ui.js";
 import { dragSort } from "./drag.js";
@@ -60,18 +60,17 @@ export function renderApp() {
   root.innerHTML = "";
   if (edit && editState.showDups) root.appendChild(dupPanel());
   if (mode === "plan" && q) { const p = addNewPanel(names); if (p) root.appendChild(p); }
-  const prices = priceIndex(products);
   if (shop && neededCount) {
     const done = items.filter((i) => i.needed && i.checked).length;
     const p = document.createElement("div");
     p.className = "progress";
-    p.innerHTML = `${done} av ${neededCount} i kurven${totalHtml(items.filter((i) => i.needed), prices)}<div class="bar"><i style="width:${Math.round(100 * done / neededCount)}%"></i></div>`;
+    p.innerHTML = `${done} av ${neededCount} i kurven${totalHtml(items.filter((i) => i.needed), products)}<div class="bar"><i style="width:${Math.round(100 * done / neededCount)}%"></i></div>`;
     root.appendChild(p);
   }
   if (mode === "plan" && !q && neededCount) {
     const p = document.createElement("div");
     p.className = "progress";
-    p.innerHTML = `${neededCount} på handlelisten${totalHtml(items.filter((i) => i.needed), prices)}`;
+    p.innerHTML = `${neededCount} på handlelisten${totalHtml(items.filter((i) => i.needed), products)}`;
     root.appendChild(p);
   }
   names.forEach((cat, gi) => {
@@ -136,8 +135,8 @@ export function renderApp() {
         li.className = "edit";
         li.dataset.id = it.id;
         li.innerHTML = `<button class="grip" type="button" aria-label="Dra for å flytte">⠿</button><input class="sel" type="checkbox" ${selected.has(it.id) ? "checked" : ""} aria-label="Velg"><input class="t" type="text" value="${esc(it.text)}" aria-label="Varenavn">
-          <input class="pr" type="text" inputmode="decimal" value="${it.price > 0 ? esc(String(it.price).replace(".", ",")) : ""}" placeholder="${(() => { const p = priceOf({ text: it.text }, prices); return p ? esc(String(p).replace(".", ",")) : "kr"; })()}" aria-label="Pris i kr (valgfritt)" title="Pris per stk. Tomt = siste pris fra Rema" autocomplete="off">
-          <select aria-label="Flytt til gruppe">${names.map((n) => `<option ${n === cat ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
+          ${priceFields(it)}
+          <select class="grp" aria-label="Flytt til gruppe">${names.map((n) => `<option ${n === cat ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
           <button class="ico" type="button" aria-label="Opp">▲</button>
           <button class="ico" type="button" aria-label="Ned">▼</button>
           <button class="ico" type="button" aria-label="Slett">🗑</button>`;
@@ -156,16 +155,26 @@ export function renderApp() {
         down.disabled = reorderOff || idx === list.length - 1;
         const inp = li.querySelector("input.t");
         li.querySelector("input.sel").addEventListener("change", (e) => { e.target.checked ? selected.add(it.id) : selected.delete(it.id); updateBulk(); });
-        // a price that came from Rema follows the new name (or goes away); a price typed in by hand stays
-        inp.addEventListener("change", () => { const t = inp.value.trim(); if (t && t !== it.text) upd(it, { text: t, ...(it.priceFromRema ? { price: null, priceFromRema: false, ...remaPrice(t) } : {}) }); else inp.value = it.text; });
+        inp.addEventListener("change", () => {
+          const t = inp.value.trim();
+          if (!t || t === it.text) { inp.value = it.text; return; }
+          // a new name means a new best match; a price typed by hand stays
+          upd(it, { text: t, remaName: null, ...(it.priceFromRema || !(it.price > 0) ? { price: null, priceFromRema: false, ...remaPrice(t) } : {}) });
+        });
         const pr = li.querySelector("input.pr");
         pr.addEventListener("change", () => {
           const v = pr.value.trim().replace(/\s|kr/gi, "").replace(",", ".");
           const n = v === "" ? null : Number(v);
-          if (n === null || (Number.isFinite(n) && n >= 0)) upd(it, { price: n ? Math.round(n * 100) / 100 : null, priceFromRema: false });
-          else pr.value = it.price > 0 ? String(it.price).replace(".", ",") : "";
+          if (n && Number.isFinite(n) && n > 0) upd(it, { price: Math.round(n * 100) / 100, priceFromRema: false });
+          else if (n === null || n === 0) upd(it, { price: null, priceFromRema: false, ...remaPrice(it.text, it.remaName) });   // back to the Rema price
+          else pr.value = it.price > 0 && !it.priceFromRema ? fmtPrice(it.price) : "";
         });
-        li.querySelector("select").addEventListener("change", (e) => moveItemToGroup(it, e.target.value));
+        li.querySelector("select.rp")?.addEventListener("change", (e) => {
+          const v = e.target.value;
+          if (v === "-") upd(it, { remaName: "-", ...(it.priceFromRema || !(it.price > 0) ? { price: null, priceFromRema: false } : {}) });
+          else upd(it, { remaName: v || null, ...(it.priceFromRema || !(it.price > 0) ? { price: null, priceFromRema: false, ...remaPrice(it.text, v) } : {}) });
+        });
+        li.querySelector("select.grp").addEventListener("change", (e) => moveItemToGroup(it, e.target.value));
         up.addEventListener("click", () => moveItem(list, idx, -1));
         down.addEventListener("click", () => moveItem(list, idx, 1));
         del.addEventListener("click", () => { if (confirm(`Slette «${it.text}» for godt?`)) remove(it); });
@@ -217,6 +226,23 @@ export function renderApp() {
     f.addEventListener("submit", (e) => { e.preventDefault(); const inp = f.querySelector("input"); addGroup(inp.value); inp.value = ""; });
     root.appendChild(f);
   }
+}
+
+const fmtPrice = (n) => String(n).replace(".", ",");
+// Rediger: a typed price shows as the value, the Rema price as the grey placeholder. The list picks which Rema product
+// the price comes from: the best match (first), another candidate, or none.
+function priceFields(it) {
+  const auto = matchProducts(it.text, products), cur = remaProduct(it, products);
+  const typed = it.price > 0 && !it.priceFromRema;
+  const inp = `<input class="pr" type="text" inputmode="decimal" value="${typed ? esc(fmtPrice(it.price)) : ""}" placeholder="${cur ? esc(fmtPrice(cur.price)) : "kr"}" aria-label="Pris i kr" title="Pris per stk. Tomt = prisen fra Rema" autocomplete="off">`;
+  const chosen = it.remaName && it.remaName !== "-" ? productByName(it.remaName, products) : null;
+  if (!auto.length && !chosen) return inp;
+  const cands = [...(chosen && !auto.slice(0, 12).includes(chosen) ? [chosen] : []), ...auto.slice(0, 12)];
+  const opt = (v, label, on) => `<option value="${esc(v)}" ${on ? "selected" : ""}>${esc(label)}</option>`;
+  return inp + `<select class="rp" aria-label="Rema-vare prisen hentes fra">`
+    + (auto.length ? opt("", `Auto: ${auto[0].name} · ${kr(auto[0].price)}`, !it.remaName) : opt("", "Ingen treff", !it.remaName))
+    + cands.map((p) => opt(p.name, `${p.name} · ${kr(p.price)}`, chosen === p)).join("")
+    + opt("-", "Ingen Rema-vare", it.remaName === "-") + `</select>`;
 }
 
 // " · ca. 512 kr (3 uten pris)" for the summary lines.

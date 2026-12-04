@@ -4,6 +4,7 @@ import { $, normName } from "./util.js";
 import { setDoc, doc, serverTimestamp, productsCol, db } from "./firebase.js";
 import { items, products, productDocIds, PRODUCTS_DOC, batchOver } from "./store.js";
 import { toast } from "./ui.js";
+import { remaProduct } from "./logic.js";
 
 export function updateSuggestions() {
   const dl = document.getElementById("suggest");
@@ -32,10 +33,11 @@ export async function importRema(file) {
   });
   const list = [...byName.values()].sort((a, b) => b.c - a.c).slice(0, 5000);
   if (!list.length) throw new Error("Ingen produkter i filen");
-  // Items get the new price unless someone typed a price for them in Rediger.
+  // Items get the price of their Rema product (chosen in Rediger, or the best match), unless someone typed a price.
+  const newProducts = list.map((e) => ({ name: e.n, count: e.c, price: e.p }));
   const priceUpd = items.flatMap((i) => {
     if (i.mealId || (i.price > 0 && !i.priceFromRema)) return [];
-    const p = byName.get(normName(i.text || ""))?.p;
+    const p = remaProduct(i, newProducts)?.price;
     return p && p !== i.price ? [[i, p]] : [];
   });
   if (products.length && !confirm(`Erstatt ${products.length} eksisterende Rema-produkter med ${list.length} nye?`

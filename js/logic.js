@@ -43,23 +43,58 @@ export function freeCatId(name, used) {
   used.add(id);
   return id;
 }
-// Prices. Items carry their own price (copied from Rema, or typed in Rediger); dinner rows and items without one
-// fall back to the last price paid at Rema for the same name.
-export function priceIndex(products) {
-  const m = new Map();
-  products.forEach((p) => { const k = normName(p.name || ""); if (k && p.price > 0 && !m.has(k)) m.set(k, p.price); });
-  return m;
+// ---------- prices ----------
+// Our item names are short ("Melk"), Rema's are long ("Tine Lettmelk 0.5% 1.75l"). A product matches an item when
+//  0) its name starts with the item name, ending at a word break (plural endings allowed: Banan -> Bananer Løsvekt,
+//     Rød Løk -> Rødløk Løsvekt, but not Eple -> Eplejuice), or
+//  1) every word of the item is a word in it, or the end of a compound word (Ost revet -> Tine Revet Ost, Melk -> Lettmelk).
+// Group 0 comes first, then the product bought most often.
+const SUF = ["", "er", "r", "e", "ene", "en", "et"];
+const words = (t) => String(t || "").toLocaleLowerCase("nb").split(/[^a-z0-9æøå]+/).filter(Boolean);
+const wordHit = (q, w) => SUF.some((x) => w === q + x || (q.length >= 4 && w.endsWith(q + x) && w.length - (q + x).length >= 3));
+let prepFor = null, prep = [], memo = new Map(), byName = new Map();
+function prepare(products) {
+  if (prepFor === products) return;
+  prepFor = products; memo = new Map(); byName = new Map();
+  prep = products.filter((p) => p.name && p.price > 0).map((p) => {
+    const ws = words(p.name), ends = new Set();
+    let n = 0;
+    ws.forEach((w) => { n += w.length; ends.add(n); });
+    if (!byName.has(normName(p.name))) byName.set(normName(p.name), p);
+    return { p, ws, s: ws.join(""), ends };
+  });
 }
-export const priceOf = (it, idx) => (it.price > 0 ? it.price : idx.get(normName(it.text || "")) ?? null);
+// Rema products (with a price) that match the item name, best first.
+export function matchProducts(text, products) {
+  prepare(products);
+  const qw = words(text), q = qw.join("");
+  if (q.length < 3) return [];
+  if (memo.has(q)) return memo.get(q);
+  const hits = [];
+  prep.forEach((x) => {
+    if (SUF.some((s) => x.s.startsWith(q + s) && x.ends.has(q.length + s.length))) hits.push([0, x.p]);
+    else if (qw.every((w) => w.length >= 3 && x.ws.some((pw) => wordHit(w, pw)))) hits.push([1, x.p]);
+  });
+  const out = hits.sort((a, b) => a[0] - b[0] || (b[1].count || 0) - (a[1].count || 0)).map((h) => h[1]);
+  memo.set(q, out);
+  return out;
+}
+export const productByName = (name, products) => { prepare(products); return byName.get(normName(name || "")) || null; };
+// The Rema product an item's price comes from. remaName: a product chosen in Rediger, "-" = none, empty = best match.
+export function remaProduct(it, products) {
+  if (it.remaName === "-") return null;
+  return (it.remaName && productByName(it.remaName, products)) || matchProducts(it.text, products)[0] || null;
+}
+export const priceOf = (it, products) => (it.price > 0 ? it.price : remaProduct(it, products)?.price ?? null);
 // Only a plain count multiplies the price ("2", "3 stk", "2x"); "400 g" or "2 dl" counts as one.
 export function qtyCount(q) {
   const m = String(q ?? "").trim().match(/^(\d+)\s*(stk|pk|x)?\.?$/i);
   return m && +m[1] > 0 ? +m[1] : 1;
 }
 // {sum, missing}: total for the given items and how many of them have no known price.
-export function listTotal(list, idx) {
+export function listTotal(list, products) {
   let sum = 0, missing = 0;
-  list.forEach((it) => { const p = priceOf(it, idx); if (p == null) missing++; else sum += p * qtyCount(it.qty); });
+  list.forEach((it) => { const p = priceOf(it, products); if (p == null) missing++; else sum += p * qtyCount(it.qty); });
   return { sum: Math.round(sum * 100) / 100, missing };
 }
 export const kr = (n) => n.toLocaleString("nb-NO", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + " kr";
@@ -74,7 +109,7 @@ export const bkOpt = (f) => (v) => v == null || f(v);
 export const bkIng = (v) => typeof v === "string" ? v.length <= 300
   : v && typeof v === "object" && BK.str(300)(v.text) && (v.category == null || BK.str(100)(v.category)) && (v.qty == null || BK.str(100)(v.qty));
 export const BK_SCHEMA = {
-  items: { req: ["text"], f: { text: BK.str(300), category: bkOpt(BK.str(100)), needed: BK.bool, checked: BK.bool, order: BK.num, qty: BK.str(100), price: bkOpt(BK.num), priceFromRema: BK.bool,
+  items: { req: ["text"], f: { text: BK.str(300), category: bkOpt(BK.str(100)), needed: BK.bool, checked: BK.bool, order: BK.num, qty: BK.str(100), price: bkOpt(BK.num), priceFromRema: BK.bool, remaName: bkOpt(BK.str(300)),
     mealId: BK.str(100), mealName: BK.str(300), mealCategory: bkOpt(BK.str(100)), day: BK.num, addedBy: BK.str(100), createdAt: bkOpt(BK.ts) } },
   categories: { req: ["name"], f: { name: BK.str(100), order: BK.num } },
   meals: { req: ["name", "day"], f: { name: BK.str(300), day: (v) => Number.isInteger(v) && v >= 0 && v <= 6, planned: BK.bool, recipeId: bkOpt(BK.str(100)),

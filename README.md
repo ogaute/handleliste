@@ -61,14 +61,24 @@ Forslagene vises som nedtrekksliste i «Legg til ny vare…» og i feltene per k
 
 ## Priser og sum
 
-Planlegg og Handle viser summen for varene på handlelisten. Hver vare har en egen pris (`price`, per stk):
-- Varer med samme navn som et Rema-produkt får siste pris fra Rema (`lastPrice` i `rema_produkter.json`), både når de
-  legges til og når Rema-filen importeres på nytt (da oppdateres prisen).
-- En pris skrevet inn i **Rediger** (feltet ved siden av navnet) overskrives aldri av en import. Tømmer du feltet, brukes Rema-prisen igjen.
-- Middagsrader og varer uten egen pris bruker Rema-prisen for samme navn.
+Planlegg og Handle viser summen for varene på handlelisten. Hver vare har en egen pris (`price`, per stk).
+
+Prisen hentes fra Rema-produktene (siste pris, `lastPrice` i `rema_produkter.json`) når varen legges til og når
+Rema-filen importeres på nytt. Varenavnene våre er korte («Melk»), Remas er lange («Tine Lettmelk 0.5% 1.75l»), så appen
+velger det Rema-produktet som passer best (`matchProducts` i `js/logic.js`):
+1. Produktnavnet begynner med varenavnet, med flertallsendelser («Banan» → «Bananer Løsvekt», «Rød Løk» → «Rødløk Løsvekt»,
+   men ikke «Eple» → «Eplejuice»).
+2. Ellers: alle ordene i varenavnet finnes i produktnavnet, også som slutten av et sammensatt ord
+   («Ost revet» → «Tine Revet Ost», «Melk» → «Tine Lettmelk»).
+
+Blant flere treff vinner gruppe 1, deretter produktet som er kjøpt oftest.
+
+I **Rediger** har hver vare et prisfelt og en liste over Rema-produkter:
+- Grå tekst i prisfeltet er Rema-prisen. Skriver du inn en pris, brukes den og overskrives aldri av en import. Tøm feltet for å gå tilbake til Rema-prisen.
+- I listen velger du hvilket Rema-produkt prisen skal hentes fra («Auto» = beste treff), eller «Ingen Rema-vare».
 
 Antall ganges med bare når det er et rent tall («2», «3 stk», «2x»); «400 g» eller «2 dl» teller som én. Varer uten pris
-telles ikke med, og summen vises da som «ca.» med antall varer uten pris.
+telles ikke med, og summen vises da som «ca.» med antall varer uten pris. Middagsrader bruker beste treff for navnet.
 
 ## Kodestruktur
 

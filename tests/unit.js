@@ -1,6 +1,6 @@
 // Unit tests for the pure helpers. No DOM and no Firebase involved.
 import { normName, slug, esc, cmpItems, itemKey } from "../js/util.js";
-import { matchItem, lev1, findDupGroups, freeCatId, validateBackup, priceIndex, qtyCount, listTotal } from "../js/logic.js";
+import { matchItem, lev1, findDupGroups, freeCatId, validateBackup, matchProducts, remaProduct, qtyCount, listTotal } from "../js/logic.js";
 
 export function unit(ok) {
   ok("unit normName strips case, spaces and punctuation", normName(" Kjøtt-Deig 400g! ") === "kjøttdeig400g");
@@ -40,8 +40,22 @@ export function unit(ok) {
 
   ok("unit qtyCount: plain counts multiply, amounts count once", qtyCount("3") === 3 && qtyCount("2 stk") === 2 && qtyCount("2x") === 2
     && qtyCount("400 g") === 1 && qtyCount("2 dl") === 1 && qtyCount("") === 1 && qtyCount(undefined) === 1 && qtyCount("0") === 1);
-  const idx = priceIndex([{ name: "Melk 1L", price: 25.9 }, { name: "Brød", price: 0 }, { name: "Smør" }]);
-  const tot = listTotal([{ text: "melk 1l", qty: "2" }, { text: "Ost", price: 99 }, { text: "Melk 1L", price: 30 }, { text: "Brød" }], idx);
-  ok("unit listTotal: own price wins, Rema price by name, missing counted", tot.sum === 25.9 * 2 + 99 + 30 && tot.missing === 1);
+  const prods = [
+    { name: "Bananer Løsvekt", count: 19, price: 26.9 }, { name: "Smoothie Jordbær & Banan", count: 30, price: 40 },
+    { name: "Eplejuice 1,5 L", count: 50, price: 30 }, { name: "Epler Grønne", count: 4, price: 29.9 },
+    { name: "Rødløk Løsvekt", count: 24, price: 32.9 }, { name: "Tine Revet Ost 370g", count: 9, price: 57.9 },
+    { name: "Stratos Bar Melk", count: 2, price: 16.9 }, { name: "Tine Lettmelk 1.75l", count: 80, price: 29.9 },
+    { name: "Brød", count: 3, price: 0 },
+  ];
+  const best = (t) => matchProducts(t, prods)[0]?.name;
+  ok("unit matchProducts: name start wins, plurals allowed", best("Banan") === "Bananer Løsvekt" && best("Eple") === "Epler Grønne");
+  ok("unit matchProducts: no match inside a word at the start", !matchProducts("Eple", prods).some((p) => p.name.startsWith("Eplejuice")));
+  ok("unit matchProducts: spacing and word order", best("Rød Løk") === "Rødløk Løsvekt" && best("Ost revet") === "Tine Revet Ost 370g");
+  ok("unit matchProducts: compounds, most bought first", best("Melk") === "Tine Lettmelk 1.75l");
+  ok("unit matchProducts: no price or too short means no match", !best("Brød") && !best("ab"));
+  ok("unit remaProduct: chosen product, or none", remaProduct({ text: "Melk", remaName: "Stratos Bar Melk" }, prods).price === 16.9
+    && remaProduct({ text: "Melk", remaName: "-" }, prods) === null && remaProduct({ text: "Melk", remaName: "Borte" }, prods).price === 29.9);
+  const tot = listTotal([{ text: "Banan", qty: "2" }, { text: "Ost", price: 99 }, { text: "Melk", price: 30 }, { text: "Kaffe" }], prods);
+  ok("unit listTotal: own price wins, Rema price by match, missing counted", tot.sum === Math.round((26.9 * 2 + 99 + 30) * 100) / 100 && tot.missing === 1);
   ok("unit validateBackup rejects unknown collection", validateBackup({ collections: { users: [] } }).length === 1);
 }
